@@ -30,6 +30,14 @@ service cloud.firestore {
       return val is string && val.size() == 10 && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
     }
 
+    function isValidTimeKey(val) {
+      return val is string && val.size() == 5 && val.matches('^([01]\\d|2[0-3]):[0-5]\\d$');
+    }
+
+    function isValidEmail(val) {
+      return val is string && val.size() >= 3 && val.size() <= 120 && val.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$');
+    }
+
     function isValidString(val, minLen, maxLen) {
       return val is string && val.size() >= minLen && val.size() <= maxLen;
     }
@@ -84,13 +92,14 @@ service cloud.firestore {
         && data.uid == userId
         && data.uid == request.auth.uid
         && isValidString(data.displayName, 1, 80)
-        && isValidString(data.email, 3, 120)
+        && isValidEmail(data.email)
         && isValidString(data.timezone, 1, 80)
         && data.challengeDuration is int
         && data.challengeDuration >= 1
         && data.challengeDuration <= 365
         && isValidDateKey(data.challengeStartDate)
         && isValidDateKey(data.challengeEndDate)
+        && data.challengeEndDate >= data.challengeStartDate
         && isValidRestDays(data.restDays)
         && data.isPersonalPresetSeeded is bool
         && data.notificationsEnabled is bool
@@ -113,8 +122,8 @@ service cloud.firestore {
             && schedules[0].keys().hasAll(['id', 'startTime', 'endTime', 'days', 'leadMinutes', 'reminderEnabled'])
             && schedules[0].keys().hasOnly(['id', 'startTime', 'endTime', 'days', 'leadMinutes', 'reminderEnabled'])
             && isValidId(schedules[0].id)
-            && isValidString(schedules[0].startTime, 5, 5)
-            && isValidString(schedules[0].endTime, 5, 5)
+            && isValidTimeKey(schedules[0].startTime)
+            && isValidTimeKey(schedules[0].endTime)
             && isValidRestDays(schedules[0].days)
             && schedules[0].leadMinutes is int
             && schedules[0].leadMinutes >= 0
@@ -161,6 +170,7 @@ service cloud.firestore {
         && isValidString(data.category, 1, 50)
         && isValidDateKey(data.startDate)
         && isValidDateKey(data.endDate)
+        && data.endDate >= data.startDate
         && data.active is bool
         && isValidScheduleList(data.schedules)
         && data.order is int
@@ -281,11 +291,12 @@ service cloud.firestore {
         && isValidId(userId)
         && isValidUserProfile(incoming(), userId)
         && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && (!existing().isPersonalPresetSeeded || incoming().isPersonalPresetSeeded == true)
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'displayName',
-          'email',
           'timezone',
           'challengeDuration',
           'challengeStartDate',
