@@ -1,0 +1,442 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDateKey(val) {
+      return val is string && val.size() == 10 && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidRestDays(listVal) {
+      return listVal is list
+        && listVal.size() <= 7
+        && listVal.hasOnly([0, 1, 2, 3, 4, 5, 6]);
+    }
+
+    function isValidStringList(listVal, maxSize) {
+      return listVal is list
+        && listVal.size() <= maxSize
+        && (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() <= 128));
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'email',
+          'timezone',
+          'challengeDuration',
+          'challengeStartDate',
+          'challengeEndDate',
+          'restDays',
+          'isPersonalPresetSeeded',
+          'notificationsEnabled',
+          'notificationSound',
+          'defaultLeadMinutes',
+          'theme',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'email',
+          'timezone',
+          'challengeDuration',
+          'challengeStartDate',
+          'challengeEndDate',
+          'restDays',
+          'isPersonalPresetSeeded',
+          'notificationsEnabled',
+          'notificationSound',
+          'defaultLeadMinutes',
+          'theme',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && isValidString(data.displayName, 1, 80)
+        && isValidString(data.email, 3, 120)
+        && isValidString(data.timezone, 1, 80)
+        && data.challengeDuration is int
+        && data.challengeDuration >= 1
+        && data.challengeDuration <= 365
+        && isValidDateKey(data.challengeStartDate)
+        && isValidDateKey(data.challengeEndDate)
+        && isValidRestDays(data.restDays)
+        && data.isPersonalPresetSeeded is bool
+        && data.notificationsEnabled is bool
+        && data.notificationSound in ['soft', 'energetic', 'classic', 'silent']
+        && data.defaultLeadMinutes is int
+        && data.defaultLeadMinutes >= 0
+        && data.defaultLeadMinutes <= 60
+        && data.theme in ['light', 'dark']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidScheduleList(schedules) {
+      return schedules is list
+        && schedules.size() <= 7
+        && (
+          schedules.size() == 0
+          || (
+            schedules[0] is map
+            && schedules[0].keys().hasAll(['id', 'startTime', 'endTime', 'days', 'leadMinutes', 'reminderEnabled'])
+            && schedules[0].keys().hasOnly(['id', 'startTime', 'endTime', 'days', 'leadMinutes', 'reminderEnabled'])
+            && isValidId(schedules[0].id)
+            && isValidString(schedules[0].startTime, 5, 5)
+            && isValidString(schedules[0].endTime, 5, 5)
+            && isValidRestDays(schedules[0].days)
+            && schedules[0].leadMinutes is int
+            && schedules[0].leadMinutes >= 0
+            && schedules[0].leadMinutes <= 60
+            && schedules[0].reminderEnabled is bool
+          )
+        );
+    }
+
+    function isValidGoal(data, userId, goalId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'name',
+          'description',
+          'category',
+          'startDate',
+          'endDate',
+          'active',
+          'schedules',
+          'order',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'name',
+          'description',
+          'category',
+          'startDate',
+          'endDate',
+          'active',
+          'schedules',
+          'order',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id == goalId
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidString(data.name, 1, 100)
+        && isValidString(data.description, 0, 400)
+        && isValidString(data.category, 1, 50)
+        && isValidDateKey(data.startDate)
+        && isValidDateKey(data.endDate)
+        && data.active is bool
+        && isValidScheduleList(data.schedules)
+        && data.order is int
+        && data.order >= 0
+        && data.order <= 1000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDailyLog(data, userId, dateKey) {
+      return data.keys().hasAll(['date', 'ownerId', 'completedSlotIds', 'skippedSlotIds', 'note', 'updatedAt'])
+        && data.keys().hasOnly(['date', 'ownerId', 'completedSlotIds', 'skippedSlotIds', 'note', 'updatedAt'])
+        && data.date == dateKey
+        && isValidDateKey(data.date)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidStringList(data.completedSlotIds, 50)
+        && isValidStringList(data.skippedSlotIds, 50)
+        && isValidString(data.note, 0, 500)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidJournalEntry(data, userId, entryId) {
+      return data.keys().hasAll(['id', 'ownerId', 'date', 'title', 'mood', 'wins', 'lessons', 'content', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'date', 'title', 'mood', 'wins', 'lessons', 'content', 'createdAt', 'updatedAt'])
+        && data.id == entryId
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidDateKey(data.date)
+        && isValidString(data.title, 1, 120)
+        && data.mood is int
+        && data.mood >= 1
+        && data.mood <= 5
+        && isValidString(data.wins, 0, 600)
+        && isValidString(data.lessons, 0, 600)
+        && isValidString(data.content, 0, 3000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDateException(data, userId, dateKey) {
+      return data.keys().hasAll(['date', 'ownerId', 'type', 'reason', 'updatedAt'])
+        && data.keys().hasOnly(['date', 'ownerId', 'type', 'reason', 'updatedAt'])
+        && data.date == dateKey
+        && isValidDateKey(data.date)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.type in ['rest', 'active']
+        && isValidString(data.reason, 0, 200)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data, userId, notifId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'goalId',
+          'goalName',
+          'slotId',
+          'title',
+          'body',
+          'scheduledFor',
+          'dateKey',
+          'status',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'goalId',
+          'goalName',
+          'slotId',
+          'title',
+          'body',
+          'scheduledFor',
+          'dateKey',
+          'status',
+          'createdAt'
+        ])
+        && data.id == notifId
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidId(data.goalId)
+        && isValidString(data.goalName, 1, 100)
+        && isValidId(data.slotId)
+        && isValidString(data.title, 1, 140)
+        && isValidString(data.body, 1, 400)
+        && isValidString(data.scheduledFor, 5, 40)
+        && isValidDateKey(data.dateKey)
+        && data.status in ['sent', 'read', 'dismissed']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMigrationRecord(data, userId, docId) {
+      return data.keys().hasAll(['id', 'ownerId', 'version', 'source', 'reversible', 'goalCount', 'createdAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'version', 'source', 'reversible', 'goalCount', 'createdAt'])
+        && data.id == docId
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidString(data.version, 1, 32)
+        && isValidString(data.source, 1, 64)
+        && data.reversible is bool
+        && data.goalCount is int
+        && data.goalCount >= 0
+        && data.goalCount <= 200
+        && data.createdAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'email',
+          'timezone',
+          'challengeDuration',
+          'challengeStartDate',
+          'challengeEndDate',
+          'restDays',
+          'isPersonalPresetSeeded',
+          'notificationsEnabled',
+          'notificationSound',
+          'defaultLeadMinutes',
+          'theme',
+          'updatedAt'
+        ]);
+      allow delete: if false;
+
+      match /goals/{goalId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(goalId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(goalId)
+          && isValidGoal(incoming(), userId, goalId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(goalId)
+          && isValidGoal(incoming(), userId, goalId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name',
+            'description',
+            'category',
+            'startDate',
+            'endDate',
+            'active',
+            'schedules',
+            'order',
+            'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(goalId);
+      }
+
+      match /logs/{dateKey} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidDateKey(dateKey);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidDateKey(dateKey)
+          && isValidDailyLog(incoming(), userId, dateKey)
+          && incoming().updatedAt == request.time;
+        allow update: if isOwner(userId)
+          && isValidId(userId)
+          && isValidDateKey(dateKey)
+          && isValidDailyLog(incoming(), userId, dateKey)
+          && incoming().ownerId == existing().ownerId
+          && incoming().date == existing().date
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'completedSlotIds',
+            'skippedSlotIds',
+            'note',
+            'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidDateKey(dateKey);
+      }
+
+      match /journal/{entryId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(entryId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(entryId)
+          && isValidJournalEntry(incoming(), userId, entryId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(entryId)
+          && isValidJournalEntry(incoming(), userId, entryId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'date',
+            'title',
+            'mood',
+            'wins',
+            'lessons',
+            'content',
+            'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(entryId);
+      }
+
+      match /exceptions/{dateKey} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidDateKey(dateKey);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidDateKey(dateKey)
+          && isValidDateException(incoming(), userId, dateKey)
+          && incoming().updatedAt == request.time;
+        allow update: if isOwner(userId)
+          && isValidId(userId)
+          && isValidDateKey(dateKey)
+          && isValidDateException(incoming(), userId, dateKey)
+          && incoming().ownerId == existing().ownerId
+          && incoming().date == existing().date
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'type',
+            'reason',
+            'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidDateKey(dateKey);
+      }
+
+      match /notifications/{notifId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(notifId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(notifId)
+          && isValidNotification(incoming(), userId, notifId)
+          && incoming().createdAt == request.time;
+        allow update: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(notifId)
+          && isValidNotification(incoming(), userId, notifId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(notifId);
+      }
+
+      match /meta/{docId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(docId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(docId)
+          && isValidMigrationRecord(incoming(), userId, docId)
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+  }
+}

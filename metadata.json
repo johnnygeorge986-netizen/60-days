@@ -1,0 +1,6 @@
+{
+  "name": "60 DAYS – Discipline & Performance",
+  "description": "Programme personnel de discipline et performance multi-utilisateurs avec objectifs configurables, calendrier individuel, journal, statistiques et rappels internes PWA légers.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
